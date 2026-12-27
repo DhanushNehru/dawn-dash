@@ -1,0 +1,62 @@
+/// A player made of rules. It proves that a street can be survived, and it runs the demo.
+namespace dawn_dash
+
+/// How bad the next stretch of a lane is.
+priv fn danger(s: State, lane: i32, from: f32, to: f32) -> f32 {
+    let sum: f32 = 0.0
+    let has_ramp = false
+    for t in s.things { if t.kind is .Ramp && t.lane == lane && t.at + t.len > from && t.at < to { has_ramp = true } }
+    for t in s.things {
+        if t.gone || t.lane != lane || t.at + t.len < from || t.at > to { continue }
+        let near = 1.3 - clamp((t.at - s.d) / (to - s.d), 0.0, 1.0)
+        sum += match t.kind {
+            .Hunter | .Crates => 10.0 * near,
+            .Tram => if has_ramp || s.y > TRAM_TOP - 0.7 { 0.0 } else { 14.0 * near },
+            .Ramp => -1.0,
+            .Sun => if s.parasol > 0.5 || s.y > TRAM_TOP - 0.7 { 0.0 } else { least(t.len, 8.0) * 0.6 * near },
+            .Drop => -0.12,
+            .Bat | .Coffin | .Parasol => -1.5,
+            _ => 0.3,
+        }
+    }
+    sum
+}
+
+/// Whether the lane next to him is free right now.
+priv fn is_open(s: State, lane: i32) -> bool {
+    for t in s.things {
+        if t.lane != lane || !is_solid(t.kind) { continue }
+        if t.at < s.d + s.speed * 0.3 && t.at + t.len > s.d - 0.4 && s.y < TRAM_TOP - 0.7 { return false }
+    }
+    true
+}
+
+priv fn pilot(s: State) -> u32 {
+    let settled = (s.x - lane_x(s.lane)).abs() < 0.15
+    let to = s.d + s.speed * 1.7
+    let press: u32 = 0
+    if settled {
+        let here = danger(s, s.lane, s.d - 0.5, to)
+        let best = here - 0.8
+        for side in [-1i32, 1] {
+            let lane = s.lane + side
+            if lane < 0 || lane > 2 || !is_open(s, lane) { continue }
+            let there = danger(s, lane, s.d - 0.5, to)
+            // Two steps away counts too, if this is the way there.
+            let next = lane + side
+            if next >= 0 && next <= 2 { there = least(there, most(there * 0.5, danger(s, next, s.d - 0.5, to)) + 0.6) }
+            if there < best {
+                best = there
+                press = if side < 0 { PRESS_LEFT } else { PRESS_RIGHT }
+            }
+        }
+    }
+    if s.bat > 0.0 { return press }
+    for t in s.things {
+        if t.lane != s.lane { continue }
+        let away = t.at - s.d
+        if t.kind is .Low && away > 0.0 && away < s.speed * 0.24 && s.air == 0.0 { press |= PRESS_JUMP }
+        if t.kind is .Garlic && away > 0.0 && away < s.speed * 0.2 && s.slide < 0.1 { press |= PRESS_SLIDE }
+    }
+    press
+}

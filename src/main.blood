@@ -1,0 +1,106 @@
+/// Dawn Dash: what the page may call. The page draws the list of shapes and plays the sounds.
+namespace dawn_dash
+
+/// Everything behind one handle.
+pub struct Game {
+    run: State = State {}
+    pen: Pen
+}
+
+@export("dd_create")
+pub fn dd_create() -> u64 { std.hot.box_new(Game { pen: Pen.new() }) }
+
+/// Puts him at the start of the street that belongs to `seed`.
+@export("dd_begin")
+pub fn dd_begin(handle: u64, seed: u32) -> u32 {
+    std.hot.with_box_mut<Game, u32>(handle, |mut g: Game| -> u32 { begin(mut g.run, seed); 1 })
+}
+
+@export("dd_go")
+pub fn dd_go(handle: u64) -> u32 { std.hot.with_box_mut<Game, u32>(handle, |mut g: Game| -> u32 { go(mut g.run); 1 }) }
+
+/// `count` steps of a 120th of a second. The press (left 1, right 2, jump 4, slide 8) counts in the
+/// first. Returns what happened, as EV_* bits.
+@export("dd_step")
+pub fn dd_step(handle: u64, press: u32, count: u32) -> u32 {
+    std.hot.with_box_mut<Game, u32>(handle, |mut g: Game| -> u32 {
+        g.run.events = 0
+        for i in 0..count { step(mut g.run, if i == 0 { press } else { 0 }) }
+        g.run.events
+    })
+}
+
+/// What the pilot would press right now.
+@export("dd_pilot")
+pub fn dd_pilot(handle: u64) -> u32 { std.hot.with_box<Game, u32>(handle, |g: Game| -> u32 { pilot(g.run) }) }
+
+/// Fills `list` with the shapes to draw, one kind after the other without gaps, and `counts` with how
+/// many there are of each kind. Returns how many numbers were written.
+@export("dd_scene")
+pub fn dd_scene(handle: u64, mut list: [f32], mut counts: [u32]) -> u32 {
+    if counts.len() < SHAPES || list.len() < SHAPES * MOST_OF_A_SHAPE * NUMBERS { return 0 }
+    let g: Game = std.hot.box_take<Game>(handle)
+    draw_scene(g.run, mut g.pen)
+    let n = copy_out(g.pen, mut list, mut counts)
+    std.hot.box_put<Game>(handle, move g)
+    n
+}
+
+priv fn copy_out(pen: Pen, mut list: [f32], mut counts: [u32]) -> u32 {
+    let o: u64 = 0
+    for k in 0..SHAPES {
+        counts[k] = pen.count[k]
+        let from = k * MOST_OF_A_SHAPE * NUMBERS
+        for i in 0..pen.count[k].to_u64() * NUMBERS {
+            list[o] = pen.list[from + i]
+            o += 1
+        }
+    }
+    o.to_u32()
+}
+
+/// One number about the run, in the order of the names in web/app.js.
+@export("dd_get")
+pub fn dd_get(handle: u64, what: u32) -> f32 {
+    std.hot.with_box<Game, f32>(handle, |g: Game| -> f32 {
+        let s = g.run
+        match what {
+            0 => match s.phase { .Title => 0.0, .Run => 1.0, .Ash => 2.0 },
+            1 => s.d,
+            2 => s.speed,
+            3 => s.x,
+            4 => s.y,
+            5 => s.burn,
+            6 => s.drops.to_f32(),
+            7 => if s.in_sun { 1.0 } else { 0.0 },
+            8 => s.bat / BAT_TIME,
+            9 => s.coffin / COFFIN_TIME,
+            10 => s.parasol / PARASOL_TIME,
+            11 => s.after,
+            12 => s.d / METRES_A_MINUTE,
+            13 => s.mist,
+            14 => s.floor,
+            15 => coming(s),
+            _ => 0.0,
+        }
+    })
+}
+
+/// What is coming up in his lane, for the first lessons: 1 jump, 2 slide, 3 leave the sun, 4 go around.
+priv fn coming(s: State) -> f32 {
+    let best = s.speed * 1.5
+    let what: f32 = 0.0
+    let roofs = s.y > TRAM_TOP - 0.7
+    for t in s.things { if t.kind is .Ramp && t.lane == s.lane && t.at < s.d + best { roofs = true } }
+    for t in s.things {
+        let away = t.at - s.d
+        if t.lane != s.lane || away < -t.len || away > best { continue }
+        let k: f32 = match t.kind { .Low => 1.0, .Garlic => 2.0, .Sun => 3.0, .Hunter | .Crates => 4.0, .Tram => if roofs { 0.0 } else { 4.0 }, _ => 0.0 }
+        if k > 0.0 { best = away; what = k }
+    }
+    what
+}
+
+/// Keeps every export above in the program.
+@export("dd_root")
+pub fn dd_root(x: u64) -> u64 { x }

@@ -1,0 +1,33 @@
+name: publish
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "publish-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23
+        run: |
+          file=blood-0.0.23-linux-x86_64.tar.gz
+          base=https://github.com/anomalyco/blood/releases/download/v0.0.23
+          mkdir -p "$HOME/blood" && cd "$HOME/blood"
+          curl -fsSLO "$base/$file" && curl -fsSLO "$base/SHA256SUMS.txt"
+          grep "  $file\$" SHA256SUMS.txt | shasum -a 256 -c
+          tar -xzf "$file" && echo "$HOME/blood" >> "$GITHUB_PATH"
+      - run: blood check
+      - run: blood test
+      - run: tools/build.sh
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@v4

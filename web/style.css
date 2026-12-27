@@ -1,0 +1,42 @@
+@font-face { font-family: "Grenze Gotisch"; font-weight: 700; src: url(grenze-gotisch.woff2) format("woff2"); font-display: swap }
+:root { --night: #120c2a; --paper: #fff1e2; --blood: #ff2747; --sun: #ffb13d; --face: "Grenze Gotisch", "Luminari", Georgia, serif; --text: "Avenir Next", "Segoe UI", system-ui, sans-serif }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+[hidden] { display: none !important }
+html, body { height: 100%; margin: 0; overflow: hidden; background: var(--night); color: var(--paper); font: 500 17px/1.45 var(--text); overscroll-behavior: none; -webkit-user-select: none; user-select: none }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block }
+#hud, #title, #over, #paused, #broken { position: fixed; inset: 0; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity .25s, visibility .25s; padding: max(18px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left)) }
+[data-screen=run] #hud, [data-screen=pause] #hud, [data-screen=title] #title, [data-screen=over] #over, [data-screen=pause] #paused, [data-screen=broken] #broken { opacity: 1; visibility: visible }
+button { font: 600 18px/1 var(--text); color: inherit; border: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation }
+button:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px }
+.big { background: var(--blood); color: #fff; padding: 19px 38px 20px; border-radius: 14px; font-size: 21px; box-shadow: 0 5px 0 #9c0f2b, 0 14px 34px #0007; transition: transform .08s, box-shadow .08s, background .15s }
+.big:hover { background: #ff4460 } .big:active { transform: translateY(4px); box-shadow: 0 1px 0 #9c0f2b, 0 6px 18px #0007 }
+.plain { background: #1d1440d9; padding: 19px 28px 20px; border-radius: 14px } .plain:hover { background: #30225fe6 }
+.round { width: 46px; height: 46px; border-radius: 50%; background: #1d1440b3; display: grid; place-items: center; padding: 0 } .round:hover { background: #30225fe6 } .round svg { width: 20px; fill: currentColor }
+#sound { position: fixed; right: max(22px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)) } #sound[aria-pressed=false] .waves { display: none } #sound[aria-pressed=false] { opacity: .6 } [data-screen=run] #sound { display: none }
+
+.top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start } .top .round { justify-self: end }
+.count { display: flex; gap: 9px; align-items: center; font-weight: 700; font-size: 25px; font-variant-numeric: tabular-nums; height: 46px; text-shadow: 0 2px 8px #0009 } .count svg { width: 18px; fill: var(--blood); filter: drop-shadow(0 1px 3px #0008) }
+#clockBox { font: 700 62px/.8 var(--face); text-shadow: 0 3px 16px #000a; display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums } #clockBox small { font-size: 26px }
+#clockBox.ding { animation: ding .5s ease-out } @keyframes ding { 30% { transform: scale(1.22); color: var(--sun) } }
+#burnBox { width: min(300px, 58vw); margin: 14px auto 0; display: flex; align-items: center; gap: 8px } #burnBox svg { width: 24px; fill: var(--sun); stroke: var(--sun); flex: none; filter: drop-shadow(0 1px 3px #0008) }
+.bar { flex: 1; height: 12px; border-radius: 6px; background: #120c2ab8; overflow: hidden; padding: 2px } .bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--sun), #ff5a2a); transform-origin: left; transform: scaleX(0) }
+#burnBox.hot { animation: hot .16s infinite alternate } @keyframes hot { to { transform: translateX(2px) } } #burnBox.hot .bar { background: #7a1c10 }
+.powers { display: flex; gap: 8px; justify-content: center; margin-top: 12px } .powers span { padding: 5px 13px 6px; border-radius: 9px; font-size: 15px; font-weight: 600; background: linear-gradient(90deg, #6a45d8 calc(var(--left) * 100%), #1d1440cc 0) }
+#hint { position: absolute; left: 0; right: 0; top: 34%; margin: 0; text-align: center; font: 700 clamp(30px, 5vw, 46px)/1.1 var(--face); text-shadow: 0 2px 4px #000c, 0 4px 26px #000c; padding: 0 20px }
+
+#title { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding-left: max(8vw, 28px); background: linear-gradient(90deg, #120c2abf, #120c2a00 58%) }
+h1 { font: 700 clamp(104px, 19vh, 190px)/.74 var(--face); margin: 0 0 30px; letter-spacing: -.01em; text-shadow: 0 6px 0 #a10f2c, 0 16px 50px #000a }
+.lead { font-size: 21px; margin: 0 0 26px; max-width: 24em; text-wrap: balance; text-shadow: 0 1px 10px #000b } .small { font-size: 16px; margin: 20px 0 0; color: #ffe6d2; text-shadow: 0 1px 8px #000c }
+.keys { margin: 14px 0 0; font-size: 15px; color: #e8d6e6; text-shadow: 0 1px 8px #000c } kbd { font: inherit; display: inline-block; min-width: 26px; text-align: center; border-radius: 6px; background: #1d1440d9; padding: 2px 5px } .finger { display: none }
+@media (pointer: coarse) { .mouse { display: none } .finger { display: inline } }
+
+#over, #paused { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-left: max(8vw, 28px); background: linear-gradient(90deg, #2a0c24d9, #2a0c2400 64%) } [data-screen=over] #over { transition-duration: .6s }
+#over .lead { margin: 0 } .time { font: 700 clamp(120px, 24vh, 220px)/.86 var(--face); margin: 0 0 14px; text-shadow: 0 6px 0 #a10f2c, 0 16px 50px #000a } .time small { font-size: .36em }
+#verdict { font-size: 21px; font-weight: 600; margin: 0 } #over .small { margin: 4px 0 28px } .row { display: flex; gap: 14px; flex-wrap: wrap }
+h2 { font: 700 88px/.9 var(--face); margin: 0 } #paused .small { margin: 8px 0 28px } #broken { display: grid; place-items: center; text-align: center }
+@media (max-aspect-ratio: 1/1) {
+  #title { justify-content: space-between; align-items: center; text-align: center; padding: max(7vh, env(safe-area-inset-top)) 24px max(4vh, env(safe-area-inset-bottom)); background: linear-gradient(#120c2a99, #120c2a00 32%, #120c2a00 58%, #120c2ae0 88%) }
+  h1 { font-size: clamp(84px, 27vw, 170px); margin: 0 } #title .lead { margin: auto 0 18px; font-size: 19px } #title .small { margin-top: 16px } .big { font-size: 22px; padding-inline: 54px }
+  #over, #paused { align-items: center; text-align: center; padding-inline: 24px; justify-content: flex-start; padding-top: 11vh; background: linear-gradient(#2a0c24d9, #2a0c2400 80%) } .row { justify-content: center } .row .big { padding-inline: 34px }
+}
+@media (prefers-reduced-motion: reduce) { #clockBox.ding, #burnBox.hot { animation: none } }

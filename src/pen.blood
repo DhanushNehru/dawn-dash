@@ -1,0 +1,91 @@
+/// The pen: puts simple shapes at a place, turned and stretched, into one long list of numbers.
+/// The page only has to draw that list.
+namespace dawn_dash
+
+priv const SHAPES: u64 = 11
+priv const MOST_OF_A_SHAPE: u64 = 1500
+/// Twelve numbers for where, three for the colour and one for the glow.
+priv const NUMBERS: u64 = 16
+
+/// What the page can draw. The order is part of the contract with web/draw.js.
+@derive(Copy, Eq)
+pub enum Shape { Box, Tube, Ball, Cone, Roof, House, Glow, Patch, Shaft, Cape, Taper }
+
+pub fn Shape.id(s: Shape) -> u64 {
+    match s {
+        .Box => 0, .Tube => 1, .Ball => 2, .Cone => 3, .Roof => 4, .House => 5,
+        .Glow => 6, .Patch => 7, .Shaft => 8, .Cape => 9, .Taper => 10,
+    }
+}
+
+/// Three rows of a matrix, with the place in the last column.
+@derive(Copy)
+pub struct Place {
+    a: f32 = 1.0, b: f32 = 0.0, c: f32 = 0.0, x: f32 = 0.0
+    d: f32 = 0.0, e: f32 = 1.0, f: f32 = 0.0, y: f32 = 0.0
+    g: f32 = 0.0, h: f32 = 0.0, i: f32 = 1.0, z: f32 = 0.0
+}
+
+pub fn Place.by(p: Place, x: f32, y: f32, z: f32) -> Place {
+    Place { x: p.x + p.a * x + p.b * y + p.c * z, y: p.y + p.d * x + p.e * y + p.f * z, z: p.z + p.g * x + p.h * y + p.i * z, ..p }
+}
+
+/// Turned around the x axis: positive tips the top towards the camera.
+pub fn Place.tip(p: Place, t: f32) -> Place {
+    let c = t.cos()
+    let s = t.sin()
+    Place { b: p.b * c + p.c * s, c: p.c * c - p.b * s, e: p.e * c + p.f * s, f: p.f * c - p.e * s, h: p.h * c + p.i * s, i: p.i * c - p.h * s, ..p }
+}
+
+/// Turned around the y axis, to the left if positive.
+pub fn Place.turn(p: Place, t: f32) -> Place {
+    let c = t.cos()
+    let s = t.sin()
+    Place { a: p.a * c - p.c * s, c: p.a * s + p.c * c, d: p.d * c - p.f * s, f: p.d * s + p.f * c, g: p.g * c - p.i * s, i: p.g * s + p.i * c, ..p }
+}
+
+/// Turned around the z axis: positive leans the top to the left.
+pub fn Place.lean(p: Place, t: f32) -> Place {
+    let c = t.cos()
+    let s = t.sin()
+    Place { a: p.a * c + p.b * s, b: p.b * c - p.a * s, d: p.d * c + p.e * s, e: p.e * c - p.d * s, g: p.g * c + p.h * s, h: p.h * c - p.g * s, ..p }
+}
+
+pub fn Place.grow(p: Place, x: f32, y: f32, z: f32) -> Place {
+    Place { a: p.a * x, b: p.b * y, c: p.c * z, d: p.d * x, e: p.e * y, f: p.f * z, g: p.g * x, h: p.h * y, i: p.i * z, ..p }
+}
+
+priv fn place(x: f32, y: f32, z: f32) -> Place { Place { x, y, z } }
+
+pub struct Pen {
+    list: Vec<f32>
+    count: [u32; 11] = [0; 11]
+}
+
+pub fn Pen.new() -> Pen { Pen { list: Vec.filled<f32>(SHAPES * MOST_OF_A_SHAPE * NUMBERS, 0.0) } }
+
+/// One shape, `x` by `y` by `z` metres. `glow` is how much light it gives off itself.
+pub fn Pen.draw(mut pen: Pen, shape: Shape, p: Place, x: f32, y: f32, z: f32, color: u32, glow: f32) {
+    let k = shape.id()
+    let n = pen.count[k].to_u64()
+    if n >= MOST_OF_A_SHAPE { return }
+    pen.count[k] += 1
+    let q = p.grow(x, y, z)
+    let o = (k * MOST_OF_A_SHAPE + n) * NUMBERS
+    pen.list[o] = q.a
+    pen.list[o + 1] = q.b
+    pen.list[o + 2] = q.c
+    pen.list[o + 3] = q.x
+    pen.list[o + 4] = q.d
+    pen.list[o + 5] = q.e
+    pen.list[o + 6] = q.f
+    pen.list[o + 7] = q.y
+    pen.list[o + 8] = q.g
+    pen.list[o + 9] = q.h
+    pen.list[o + 10] = q.i
+    pen.list[o + 11] = q.z
+    pen.list[o + 12] = ((color >> 16) & 255).to_f32() / 255.0
+    pen.list[o + 13] = ((color >> 8) & 255).to_f32() / 255.0
+    pen.list[o + 14] = (color & 255).to_f32() / 255.0
+    pen.list[o + 15] = glow
+}

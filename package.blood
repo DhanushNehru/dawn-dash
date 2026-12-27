@@ -1,0 +1,11 @@
+/// Dawn Dash: a young vampire runs home before the sun catches up. This is the whole game except
+/// pixels and sound: a WebAssembly core that imports nothing.
+Package {
+    name: "dawn_dash"
+    version: "0.1.0"
+    src: "src"
+    toolchain: "0.0.23"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["dd_*"] }
+}

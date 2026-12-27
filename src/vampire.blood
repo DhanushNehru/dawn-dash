@@ -1,0 +1,207 @@
+/// The vampire himself: how he is built and how he moves.
+namespace dawn_dash
+
+priv const SKIN: u32 = 0xd9cfe6
+priv const HAIR: u32 = 0x1c1826
+priv const CLOTH: u32 = 0x2a2038
+priv const VEST: u32 = 0xa81830
+priv const SHIRT: u32 = 0xe9e4f2
+priv const SHOE: u32 = 0xff2f45
+
+/// What the parts of him are doing right now.
+priv struct Pose {
+    left_leg: f32 = 0.0
+    right_leg: f32 = 0.0
+    left_knee: f32 = 0.0
+    right_knee: f32 = 0.0
+    left_arm: f32 = 0.0
+    right_arm: f32 = 0.0
+    elbow: f32 = 0.4
+    out: f32 = 0.18
+    cape: f32 = 0.2
+    nod: f32 = 0.0
+}
+
+priv fn draw_vampire(s: State, mut pen: Pen) {
+    if s.phase is .Ash { draw_ash(s, mut pen); return }
+    let root = place(s.x, s.y, 0.0)
+    if s.bat > 0.0 { draw_bat(s, root, mut pen); return }
+    if s.phase is .Run && s.mist > 0.0 {
+        // Mist: he flickers between himself and a small cloud.
+        for i in 0u32..7 {
+            let a = s.time * 5.0 + i.to_f32() * 0.9
+            let r = 0.16 + 0.1 * (a * 1.7).sin()
+            pen.draw(.Ball, root.by(a.cos() * r, 0.3 + i.to_f32() * 0.2, a.sin() * r), 0.75 - i.to_f32() * 0.05, 0.6, 0.75 - i.to_f32() * 0.05, 0x6d5a94, 0.25)
+        }
+        if ((s.time * 11.0).to_u32()) % 2 == 0 { return }
+    }
+    let run = s.stride
+    let pose = if s.phase is .Title { standing(s) } else if s.slide > 0.0 { sliding() } else if s.coffin > 0.0 { riding(s) }
+        else if s.air > 0.05 { jumping(s) } else { running(run) }
+    let at = root.turn(-s.lean * 0.45).lean(-s.lean * 0.2)
+    if s.phase is .Run {
+        if s.slide > 0.0 {
+            at = at.by(0.0, 0.16, -0.7).tip(1.2)
+        } else if s.coffin > 0.0 {
+            at = at.by(0.0, 0.24, 0.0).turn(-0.9)
+        } else if s.air > 0.05 {
+            at = at.tip(-0.12)
+        } else {
+            at = at.by(0.0, 0.07 * (run * 2.0).sin().abs(), 0.0).tip(-0.16)
+        }
+    }
+    if s.coffin > 0.0 { draw_coffin(root.by(0.0, 0.14, 0.0).turn(-s.lean * 0.3).lean(-s.lean * 0.15), 1.0, mut pen) }
+    draw_body(at, pose, s, mut pen)
+    if s.parasol > 0.0 {
+        let blink = s.parasol < 1.6 && ((s.parasol * 8.0).to_u32()) % 2 == 0
+        if !blink { draw_parasol(root.by(0.22, 1.25, 0.0).turn(-s.lean * 0.4).lean(-s.lean * 0.3), 1.0, mut pen) }
+    }
+}
+
+priv fn running(run: f32) -> Pose {
+    let w = run.sin()
+    let q = run.cos()
+    Pose {
+        left_leg: w * 0.95, right_leg: -w * 0.95,
+        left_knee: 0.3 + most(0.0, q) * 1.35, right_knee: 0.3 + most(0.0, -q) * 1.35,
+        left_arm: 0.4 - w * 0.7, right_arm: 0.4 + w * 0.7, elbow: 1.35, out: 0.3,
+        cape: 1.0, nod: 0.05 * (run * 2.0).sin(),
+    }
+}
+
+priv fn jumping(s: State) -> Pose {
+    let up = clamp(s.vy / JUMP, -1.0, 1.0)
+    Pose {
+        left_leg: 1.1 + up * 0.2, right_leg: -0.5, left_knee: 1.5, right_knee: 0.9,
+        left_arm: 1.0, right_arm: -0.6, elbow: 0.5, out: 0.9 - up * 0.3, cape: 1.35 - up * 0.45, nod: -up * 0.15,
+    }
+}
+
+priv fn sliding() -> Pose {
+    Pose { left_leg: 0.15, right_leg: 0.75, left_knee: 0.05, right_knee: 1.1, left_arm: -0.7, right_arm: 0.4, elbow: 0.3, out: 0.7, cape: 0.15, nod: -0.75 }
+}
+
+priv fn riding(s: State) -> Pose {
+    let w = (s.time * 3.0).sin()
+    Pose { left_leg: 0.35, right_leg: -0.3, left_knee: 0.55, right_knee: 0.5, left_arm: 0.2 + w * 0.15, right_arm: -0.2, elbow: 0.3, out: 1.05, cape: 1.05, nod: 0.0 }
+}
+
+priv fn standing(s: State) -> Pose {
+    let w = (s.time * 2.2).sin()
+    Pose { left_leg: 0.06, right_leg: -0.06, left_arm: -0.1 + w * 0.05, right_arm: -0.1 + w * 0.05, elbow: 0.25, out: 0.5, cape: 0.22 + w * 0.04, nod: w * 0.04 }
+}
+
+priv fn draw_leg(hip: Place, swing: f32, knee: f32, mut pen: Pen) {
+    // Tipping the top towards the camera sends the foot forward.
+    let thigh = hip.tip(swing)
+    pen.draw(.Taper, thigh.by(0.0, -0.17, 0.0).tip(3.14159265), 0.24, 0.4, 0.24, CLOTH, 0.0)
+    let shin = thigh.by(0.0, -0.35, 0.0).tip(-knee)
+    pen.draw(.Tube, shin.by(0.0, -0.15, 0.0), 0.15, 0.34, 0.15, CLOTH, 0.0)
+    let foot = shin.by(0.0, -0.33, -0.05)
+    pen.draw(.Box, foot, 0.17, 0.12, 0.32, SHOE, 0.25)
+    pen.draw(.Box, foot.by(0.0, -0.07, 0.0), 0.19, 0.05, 0.35, 0xffffff, 0.35)
+}
+
+priv fn draw_arm(shoulder: Place, side: f32, swing: f32, p: Pose, mut pen: Pen) {
+    let upper = shoulder.tip(swing).lean(side * p.out)
+    pen.draw(.Taper, upper.by(0.0, -0.13, 0.0), 0.19, 0.32, 0.19, CLOTH, 0.0)
+    let lower = upper.by(0.0, -0.28, 0.0).tip(p.elbow)
+    pen.draw(.Tube, lower.by(0.0, -0.1, 0.0), 0.13, 0.24, 0.13, CLOTH, 0.0)
+    pen.draw(.Tube, lower.by(0.0, -0.21, 0.0), 0.17, 0.05, 0.17, SHIRT, 0.0)
+    pen.draw(.Ball, lower.by(0.0, -0.28, 0.0), 0.16, 0.18, 0.16, SKIN, 0.0)
+}
+
+priv fn draw_body(at: Place, p: Pose, s: State, mut pen: Pen) {
+    draw_leg(at.by(-0.12, 0.76, 0.0), p.left_leg, p.left_knee, mut pen)
+    draw_leg(at.by(0.12, 0.76, 0.0), p.right_leg, p.right_knee, mut pen)
+    pen.draw(.Tube, at.by(0.0, 0.76, 0.0), 0.38, 0.16, 0.3, CLOTH, 0.0)
+    pen.draw(.Taper, at.by(0.0, 1.0, 0.0).tip(3.14159265), 0.52, 0.46, 0.36, VEST, 0.0)
+    pen.draw(.Box, at.by(0.0, 1.06, -0.15), 0.16, 0.3, 0.08, SHIRT, 0.0)
+    draw_arm(at.by(-0.26, 1.18, 0.0), -1.0, p.left_arm, p, mut pen)
+    draw_arm(at.by(0.26, 1.18, 0.0), 1.0, p.right_arm, p, mut pen)
+    // The cape hangs from the shoulders behind him. Its glow number says how far it flies.
+    pen.draw(.Cape, at.by(0.0, 1.24, 0.17), 1.0, 1.0, 1.0, 0x30203f, p.cape)
+    // A tall collar, red inside.
+    for side in [-1.0f32, 1.0] {
+        let c = at.by(side * 0.19, 1.34, 0.1).turn(side * 0.75).lean(-side * 0.28)
+        pen.draw(.Box, c, 0.3, 0.34, 0.04, 0x30203f, 0.0)
+        pen.draw(.Box, c.by(0.0, 0.0, -0.025), 0.27, 0.31, 0.03, 0xd01c38, 0.1)
+    }
+    draw_head(at.by(0.0, 1.32, 0.0).tip(p.nod), s, mut pen)
+}
+
+priv fn draw_head(neck: Place, s: State, mut pen: Pen) {
+    // He turns red as he burns.
+    let skin = if s.burn > 0.7 { 0xf08a70 } else if s.burn > 0.4 { 0xe6b0b4 } else { SKIN }
+    let h = neck.by(0.0, 0.28, 0.0)
+    pen.draw(.Ball, h, 0.54, 0.56, 0.52, skin, 0.0)
+    pen.draw(.Ball, h.by(0.0, 0.07, 0.05), 0.6, 0.55, 0.54, HAIR, 0.0)
+    for i in 0u32..7 {
+        let a = (i.to_f32() - 3.0) * 0.42
+        let c = h.by(a.sin() * 0.24, 0.24 + a.cos() * 0.06, 0.1).lean(-a * 0.8).tip(0.75)
+        pen.draw(.Cone, c.by(0.0, 0.1, 0.0), 0.2, 0.34, 0.2, HAIR, 0.0)
+    }
+    pen.draw(.Cone, h.by(0.0, 0.14, -0.245).tip(3.3), 0.17, 0.17, 0.05, HAIR, 0.0)
+    for side in [-1.0f32, 1.0] {
+        pen.draw(.Cone, h.by(side * 0.31, 0.02, 0.0).lean(-side * 1.15), 0.13, 0.26, 0.08, skin, 0.0)
+        pen.draw(.Box, h.by(side * 0.125, 0.01, -0.255), 0.2, 0.13, 0.05, 0x0d0a14, 0.0)
+        pen.draw(.Box, h.by(side * 0.125 - 0.04, 0.035, -0.283), 0.05, 0.03, 0.01, 0xff5470, 1.2)
+        pen.draw(.Cone, h.by(side * 0.055, -0.165, -0.225).tip(3.14159265), 0.035, 0.07, 0.03, 0xffffff, 0.3)
+    }
+    pen.draw(.Box, h.by(0.0, 0.05, -0.262), 0.44, 0.035, 0.03, 0x0d0a14, 0.0)
+    pen.draw(.Box, h.by(0.0, -0.13, -0.236), 0.17, 0.02, 0.03, 0x7a2038, 0.0)
+}
+
+priv fn draw_bat(s: State, root: Place, mut pen: Pen) {
+    let flap = (s.time * 19.0).sin()
+    let b = root.by(0.0, 0.75 - flap * 0.09, 0.0).lean(-s.lean * 0.5)
+    pen.draw(.Ball, b, 0.62, 0.62, 0.62, 0x4a3868, 0.05)
+    pen.draw(.Ball, b.by(0.0, -0.06, -0.12), 0.46, 0.42, 0.46, 0x6d558f, 0.05)
+    for side in [-1.0f32, 1.0] {
+        pen.draw(.Cone, b.by(side * 0.17, 0.35, 0.0).lean(-side * 0.3), 0.2, 0.34, 0.1, 0x4a3868, 0.05)
+        pen.draw(.Ball, b.by(side * 0.13, 0.06, -0.27), 0.12, 0.14, 0.08, 0xff3450, 2.0)
+        let w = b.by(side * 0.24, 0.05, 0.0).lean(side * flap * 0.75)
+        pen.draw(.Box, w.by(side * 0.32, 0.0, 0.03), 0.66, 0.05, 0.56, 0x3a2a55, 0.05)
+        pen.draw(.Box, w.by(side * 0.32, 0.03, -0.25), 0.68, 0.07, 0.07, 0x5d4785, 0.05)
+        let tip = w.by(side * 0.64, 0.0, 0.0).lean(side * flap * 0.6)
+        pen.draw(.Box, tip.by(side * 0.26, 0.0, 0.0), 0.54, 0.04, 0.42, 0x3a2a55, 0.05)
+        pen.draw(.Cone, tip.by(side * 0.62, 0.0, 0.0).lean(-side * 1.5708), 0.4, 0.3, 0.04, 0x3a2a55, 0.05)
+    }
+    // His shoes, dangling. He never takes them off.
+    for side in [-1.0f32, 1.0] { pen.draw(.Box, b.by(side * 0.13, -0.38, 0.05).tip(0.4), 0.13, 0.1, 0.24, SHOE, 0.3) }
+}
+
+priv fn draw_ash(s: State, mut pen: Pen) {
+    let k = clamp(s.after * 2.2, 0.0, 1.0)
+    let root = place(s.x, s.y, 0.0)
+    if k < 1.0 {
+        // He crumbles from the top.
+        pen.draw(.Taper, root.by(0.0, 0.85 * (1.0 - k), 0.0), 0.5, 1.7 * (1.0 - k) + 0.01, 0.4, 0x4a4450, 0.0)
+    }
+    pen.draw(.Cone, root.by(0.0, 0.2 * k, 0.0), 1.15 * k + 0.05, 0.4 * k + 0.01, 1.05 * k + 0.05, 0x77717c, 0.0)
+    pen.draw(.Ball, root.by(0.28, 0.04, 0.18), 0.5 * k + 0.01, 0.2 * k + 0.01, 0.4 * k + 0.01, 0x6a6470, 0.0)
+    // The sunglasses land last.
+    let drop = clamp((s.after - 0.35) * 2.4, 0.0, 1.0)
+    let g = root.by(0.0, 1.7 - 1.27 * drop * drop, 0.12).tip(0.35).lean(0.2 * drop)
+    for side in [-1.0f32, 1.0] {
+        pen.draw(.Box, g.by(side * 0.14, 0.0, 0.0), 0.23, 0.16, 0.05, 0x0d0a14, 0.0)
+        pen.draw(.Box, g.by(side * 0.14 - 0.04, 0.03, 0.03), 0.06, 0.04, 0.01, 0xff5470, 1.4)
+        pen.draw(.Box, root.by(side * 0.5, 0.07, 0.42).turn(side * 0.6), 0.17, 0.12, 0.32, SHOE, 0.25)
+    }
+    pen.draw(.Box, g.by(0.0, 0.05, 0.0), 0.5, 0.04, 0.04, 0x0d0a14, 0.0)
+}
+
+priv fn draw_coffin(p: Place, k: f32, mut pen: Pen) {
+    pen.draw(.Box, p.by(0.0, 0.0, -0.25 * k), 0.78 * k, 0.16 * k, 1.0 * k, 0x7a4326, 0.05)
+    pen.draw(.Box, p.by(0.0, 0.0, 0.55 * k), 0.58 * k, 0.16 * k, 0.75 * k, 0x7a4326, 0.05)
+    pen.draw(.Box, p.by(0.0, 0.0, -0.85 * k), 0.54 * k, 0.16 * k, 0.3 * k, 0x7a4326, 0.05)
+    pen.draw(.Box, p.by(0.0, 0.085 * k, -0.1 * k), 0.1 * k, 0.03 * k, 0.9 * k, 0xffd070, 0.7)
+    pen.draw(.Box, p.by(0.0, 0.085 * k, -0.32 * k), 0.4 * k, 0.03 * k, 0.1 * k, 0xffd070, 0.7)
+}
+
+priv fn draw_parasol(p: Place, k: f32, mut pen: Pen) {
+    pen.draw(.Tube, p.by(0.0, 0.45 * k, 0.0), 0.04 * k, 1.1 * k, 0.04 * k, 0xe8dcc0, 0.0)
+    pen.draw(.Cone, p.by(0.0, 1.05 * k, 0.0), 1.7 * k, 0.4 * k, 1.7 * k, 0x2b1d3b, 0.05)
+    pen.draw(.Tube, p.by(0.0, 0.86 * k, 0.0), 1.72 * k, 0.05 * k, 1.72 * k, 0xff3f70, 0.5)
+    pen.draw(.Ball, p.by(0.0, 1.28 * k, 0.0), 0.1 * k, 0.1 * k, 0.1 * k, 0xff3f70, 0.8)
+}

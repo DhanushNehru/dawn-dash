@@ -1,0 +1,136 @@
+/// Builds the street ahead, one piece at a time. Every piece keeps one lane that can be survived,
+/// and the next piece's lane is never more than one step away.
+namespace dawn_dash
+
+priv fn put(mut s: State, kind: Kind, lane: i32, at: f32, len: f32) {
+    s.things.push(Thing { kind, lane, at, len })
+}
+
+/// `count` drops of blood along a lane, in an arc if there is something to jump.
+priv fn drops(mut s: State, lane: i32, from: f32, count: u32, y: f32, arc: f32) {
+    for i in 0..count {
+        let f = (i.to_f32() + 0.5) / count.to_f32()
+        s.things.push(Thing { kind: .Drop, lane, at: from + i.to_f32() * 1.7, y: y + arc * 4.0 * f * (1.0 - f) })
+    }
+}
+
+priv fn grow(mut s: State) {
+    while s.street.at < s.d + AHEAD { piece(mut s) }
+    let behind = s.d - 14.0
+    s.things.retain({ t => !t.gone && t.at + t.len > behind })
+}
+
+priv fn roll(mut s: State) -> f32 { chance(mut s.street.rng) }
+
+priv fn piece(mut s: State) {
+    let at = s.street.at
+    let n = s.street.pieces
+    let hard = hardness(at)
+    s.street.pieces += 1
+    s.street.since_power += 1
+    let r = roll(mut s)
+    let was = s.street.safe
+    let safe = if r < 0.36 { was - 1 } else if r > 0.64 { was + 1 } else { was }
+    if safe < 0 { safe = 1 }
+    if safe > 2 { safe = 1 }
+    // The first pieces teach one thing each.
+    if n < 6 { safe = if n == 3 { 2 } else if n == 5 { 0 } else { 1 } }
+    s.street.safe = safe
+    let kind = roll(mut s)
+    let length = if n == 0 { drops(mut s, 1, at, 6, 0.9, 0.0); 9.0 }
+        else if n == 1 { wall(mut s, .Low, at) }
+        else if n == 2 { wall(mut s, .Garlic, at) }
+        else if n == 3 { sunny(mut s, at, 9.0, 0.0) }
+        else if n == 4 { wall(mut s, .Low, at) }
+        else if n == 5 { trams(mut s, at, 0.0) }
+        else if kind < 0.30 - hard * 0.08 { row(mut s, at, hard) }
+        else if kind < 0.50 { trams(mut s, at, hard) }
+        else if kind < 0.62 { roof(mut s, at) }
+        else if kind < 0.70 { beams(mut s, at) }
+        else { sunny(mut s, at, 9.0 + 9.0 * roll(mut s) + 6.0 * hard, hard) }
+    let gap = speed_at(at) * (0.85 - 0.22 * hard)
+    if s.street.since_power > 9 && n > 6 {
+        s.street.since_power = 0
+        let which = roll(mut s)
+        let gift: Kind = if which < 0.34 { .Bat } else if which < 0.67 { .Parasol } else { .Coffin }
+        s.things.push(Thing { kind: gift, lane: safe, at: at + length + gap * 0.45, y: 1.1 })
+    }
+    s.street.at = at + length + gap
+}
+
+/// The same thing in all three lanes: the only way is over or under.
+priv fn wall(mut s: State, kind: Kind, at: f32) -> f32 {
+    for lane in 0i32..3 { put(mut s, kind, lane, at, 0.5) }
+    let lane = s.street.safe
+    if kind is .Low { drops(mut s, lane, at - 4.0, 5, 0.9, 1.4) } else { drops(mut s, lane, at - 3.0, 4, 0.55, 0.0) }
+    1.0
+}
+
+/// One row of different things.
+priv fn row(mut s: State, at: f32, hard: f32) -> f32 {
+    let safe = s.street.safe
+    for lane in 0i32..3 {
+        let r = roll(mut s)
+        if lane == safe {
+            if r < 0.35 { put(mut s, .Low, lane, at, 0.5); drops(mut s, lane, at - 4.0, 5, 0.9, 1.4) }
+            else if r < 0.65 { put(mut s, .Garlic, lane, at, 0.5); drops(mut s, lane, at - 3.0, 4, 0.55, 0.0) }
+            else { drops(mut s, lane, at - 3.0, 5, 0.9, 0.0) }
+        }
+        else if r < 0.42 { put(mut s, .Hunter, lane, at, 0.6) }
+        else if r < 0.80 + hard * 0.2 { put(mut s, .Crates, lane, at, 1.5) }
+    }
+    1.5
+}
+
+/// Night trams at their stops, and one lane past them.
+priv fn trams(mut s: State, at: f32, hard: f32) -> f32 {
+    let safe = s.street.safe
+    let long = 15.0 + (roll(mut s) * 2.0).to_i32().to_f32() * 7.0
+    let one_only = roll(mut s) > 0.45 + hard * 0.4
+    let first = true
+    for lane in 0i32..3 {
+        if lane == safe { continue }
+        if first || !one_only { put(mut s, .Tram, lane, at, long) }
+        first = false
+    }
+    drops(mut s, safe, at + 1.0, 5, 0.9, 0.0)
+    let r = roll(mut s)
+    if hard > 0.12 && r < 0.4 { put(mut s, .Low, safe, at + long * 0.75, 0.5) }
+    else if hard > 0.12 && r < 0.7 { put(mut s, .Garlic, safe, at + long * 0.75, 0.5) }
+    long
+}
+
+/// A ramp onto a tram, with the street full below.
+priv fn roof(mut s: State, at: f32) -> f32 {
+    let safe = s.street.safe
+    let long = 22.0
+    let from = at + RAMP_LENGTH
+    put(mut s, .Ramp, safe, at, RAMP_LENGTH)
+    put(mut s, .Tram, safe, from, long)
+    for lane in 0i32..3 {
+        if lane == safe { continue }
+        if roll(mut s) < 0.5 { put(mut s, .Tram, lane, from + 3.0, long - 3.0) } else { put(mut s, .Sun, lane, from, long) }
+    }
+    drops(mut s, safe, from + 1.0, 11, TRAM_TOP + 0.9, 0.0)
+    RAMP_LENGTH + long
+}
+
+/// Thin beams right across the street. They cannot be avoided, only crossed quickly.
+priv fn beams(mut s: State, at: f32) -> f32 {
+    for i in 0..2 {
+        for lane in 0i32..3 { put(mut s, .Sun, lane, at + i.to_f32() * 9.0, 1.8) }
+    }
+    drops(mut s, s.street.safe, at + 3.0, 4, 0.9, 0.0)
+    11.0
+}
+
+/// Sunlight in every lane but one.
+priv fn sunny(mut s: State, at: f32, long: f32, hard: f32) -> f32 {
+    let safe = s.street.safe
+    for lane in 0i32..3 { if lane != safe { put(mut s, .Sun, lane, at, long) } }
+    drops(mut s, safe, at + 1.0, 5, 0.9, 0.0)
+    let r = roll(mut s)
+    if hard > 0.05 && r < 0.35 { put(mut s, .Low, safe, at + long * 0.7, 0.5) }
+    else if hard > 0.05 && r < 0.65 { put(mut s, .Garlic, safe, at + long * 0.7, 0.5) }
+    long
+}

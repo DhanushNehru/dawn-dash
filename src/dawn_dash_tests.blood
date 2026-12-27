@@ -1,0 +1,137 @@
+/// The rules of the run, one at a time, and whole runs by the pilot.
+namespace dawn_dash
+
+/// A run on an empty street, with room to put things on it.
+priv fn empty_street() -> State {
+    let s = State { street: Builder { at: 100000.0 } }
+    go(mut s)
+    s.speed = FIRST_SPEED
+    s
+}
+
+priv fn steps(mut s: State, seconds: f32) {
+    for _ in 0..(seconds / DT).to_u32() { step(mut s, 0) }
+}
+
+test "a turn moves one lane and stops at the edge" {
+    let s = empty_street()
+    step(mut s, PRESS_LEFT)
+    steps(mut s, 0.4)
+    assert s.lane == 0 && (s.x + LANE_WIDTH).abs() < 0.01
+    step(mut s, PRESS_LEFT)
+    assert s.lane == 0
+}
+
+test "a jump clears a fence and running does not" {
+    let s = empty_street()
+    put(mut s, .Low, 1, 6.0, 0.5)
+    steps(mut s, 0.25)
+    step(mut s, PRESS_JUMP)
+    steps(mut s, 1.0)
+    assert s.burn == 0.0 && s.d > 8.0
+    let r = empty_street()
+    put(mut r, .Low, 1, 6.0, 0.5)
+    steps(mut r, 1.0)
+    assert r.burn > 0.2 && r.mist > 0.0
+}
+
+test "a slide goes under garlic and a jump does not" {
+    let s = empty_street()
+    put(mut s, .Garlic, 1, 6.0, 0.5)
+    steps(mut s, 0.3)
+    step(mut s, PRESS_SLIDE)
+    steps(mut s, 0.8)
+    assert s.burn == 0.0
+    let j = empty_street()
+    put(mut j, .Garlic, 1, 6.0, 0.5)
+    steps(mut j, 0.25)
+    step(mut j, PRESS_JUMP)
+    steps(mut j, 0.8)
+    assert j.burn > 0.2
+}
+
+test "a jump pressed just before landing still counts" {
+    let s = empty_street()
+    step(mut s, PRESS_JUMP)
+    steps(mut s, 0.6)
+    assert s.y > 0.0
+    step(mut s, PRESS_JUMP)
+    steps(mut s, 0.2)
+    assert s.y > 0.5
+}
+
+test "a ramp leads onto the roof of a tram" {
+    let s = empty_street()
+    put(mut s, .Ramp, 1, 5.0, RAMP_LENGTH)
+    put(mut s, .Tram, 1, 11.0, 20.0)
+    steps(mut s, 1.3)
+    assert s.y == TRAM_TOP && s.burn == 0.0
+    steps(mut s, 2.0)
+    assert s.y == 0.0 && s.burn == 0.0
+}
+
+test "the side of a tram pushes him back into his lane" {
+    let s = empty_street()
+    put(mut s, .Tram, 0, 2.0, 30.0)
+    steps(mut s, 0.5)
+    step(mut s, PRESS_LEFT)
+    steps(mut s, 0.5)
+    assert s.lane == 1 && s.mist == 0.0
+    assert s.burn > 0.05 && s.burn < 0.12
+}
+
+test "the sun burns to ash, and a parasol keeps it off" {
+    let s = empty_street()
+    put(mut s, .Sun, 1, 1.0, 500.0)
+    steps(mut s, 1.0)
+    assert s.in_sun && s.burn > 0.3
+    steps(mut s, 2.5)
+    assert s.phase is .Ash
+    let p = empty_street()
+    p.parasol = 5.0
+    put(mut p, .Sun, 1, 1.0, 500.0)
+    steps(mut p, 3.0)
+    assert p.burn == 0.0
+}
+
+test "a coffin takes one crash" {
+    let s = empty_street()
+    s.coffin = 10.0
+    put(mut s, .Crates, 1, 5.0, 1.5)
+    steps(mut s, 0.7)
+    assert s.burn == 0.0 && s.coffin == 0.0 && s.mist > 0.0
+}
+
+test "a crash can never happen twice in the same thing" {
+    let s = empty_street()
+    put(mut s, .Tram, 1, 5.0, 60.0)
+    steps(mut s, 4.0)
+    assert s.burn < CRASH_BURN + 0.01
+}
+
+test "the same seed builds the same street" {
+    let a = State {}
+    let b = State {}
+    begin(mut a, 20261227)
+    begin(mut b, 20261227)
+    assert a.things.len() == b.things.len() && a.things.len() > 20
+    for i in 0..a.things.len() { assert a.things[i].at == b.things[i].at && a.things[i].lane == b.things[i].lane }
+}
+
+/// How far the pilot gets on a street, up to `limit`.
+priv fn pilot_run(seed: u32, limit: f32) -> f32 {
+    let s = State {}
+    begin(mut s, seed)
+    go(mut s)
+    while s.d < limit && s.phase is .Run {
+        let press = pilot(s)
+        step(mut s, press)
+    }
+    s.d
+}
+
+test "most streets can be run to half past six by the pilot" {
+    let made_it: u32 = 0
+    for seed in 1u32..13 { if pilot_run(seed, 2700.0) >= 2700.0 { made_it += 1 } }
+    assert made_it >= 9
+}

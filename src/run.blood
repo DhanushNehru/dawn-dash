@@ -1,0 +1,298 @@
+/// One run: what a press does, what the ground does, and what everything on the street does to him.
+namespace dawn_dash
+
+/// Starts the street that belongs to `seed`.
+priv fn begin(mut s: State, seed: u32) {
+    let rng = seed.wrapping_mul(2654435761) ^ 0x5bd1e995
+    if rng == 0 { rng = 1 }
+    s = State { speed: 0.0, street: Builder { rng } }
+    for _ in 0..4 { let _ = next(mut s.street.rng) }
+    grow(mut s)
+}
+
+priv fn go(mut s: State) {
+    s.phase = .Run
+    s.speed = FIRST_SPEED * 0.5
+}
+
+/// One step of DT seconds. `press` holds what was pressed since the last step.
+priv fn step(mut s: State, press: u32) {
+    s.time += DT
+    match s.phase {
+        .Title => {}
+        .Run => { run(mut s, press) }
+        .Ash => {
+            s.after += DT
+            s.speed = most(0.0, s.speed - 30.0 * DT)
+            s.d += s.speed * DT
+            s.y = most(0.0, s.y - 9.0 * DT)
+        }
+    }
+    smoulder(mut s)
+    move_bits(mut s)
+}
+
+priv fn run(mut s: State, press: u32) {
+    listen(mut s, press)
+    let goal = speed_at(s.d) * (if s.mist > 0.0 { 0.72 } else if s.bat > 0.0 { 1.25 } else { 1.0 })
+    s.speed += (goal - s.speed) * 2.5 * DT
+    s.d += s.speed * DT
+    s.stride += (12.0 + s.speed * 0.45) * DT
+    let to = lane_x(s.lane) - s.x
+    let reach = (13.0 + s.speed * 0.2) * DT
+    s.x += clamp(to, -reach, reach)
+    s.lean += (clamp(to, -1.0, 1.0) - s.lean) * 14.0 * DT
+    fall(mut s)
+    s.slide = most(0.0, s.slide - DT)
+    s.mist = most(0.0, s.mist - DT)
+    s.bumped = most(0.0, s.bumped - DT)
+    s.coffin = most(0.0, s.coffin - DT)
+    s.parasol = most(0.0, s.parasol - DT)
+    meet(mut s)
+    feel_the_sun(mut s)
+    grow(mut s)
+}
+
+priv fn listen(mut s: State, press: u32) {
+    s.want_jump = most(0.0, s.want_jump - DT)
+    s.want_slide = most(0.0, s.want_slide - DT)
+    let turn: i32 = (if press & PRESS_RIGHT != 0 { 1 } else { 0 }) - (if press & PRESS_LEFT != 0 { 1 } else { 0 })
+    let lane = s.lane + turn
+    if turn != 0 && lane >= 0 && lane <= 2 {
+        s.from = s.lane
+        s.lane = lane
+        s.events |= EV_TURN
+    }
+    if press & PRESS_JUMP != 0 { s.want_jump = REMEMBER; s.want_slide = 0.0 }
+    if press & PRESS_SLIDE != 0 { s.want_slide = 0.5; s.want_jump = 0.0 }
+}
+
+/// Up, down, and whatever there is to stand on.
+priv fn fall(mut s: State) {
+    if s.bat > 0.0 {
+        s.bat -= DT
+        s.vy = 0.0
+        s.y += (BAT_HEIGHT - s.y) * 5.0 * DT
+        s.air = 1.0
+        // He comes down as mist, so that a landing is never unfair.
+        if s.bat <= 0.0 { s.bat = 0.0; s.mist = most(s.mist, 1.4) }
+        return
+    }
+    let floor = floor_under(s)
+    s.floor = floor
+    if s.vy <= 0.0 && s.y <= floor + 0.03 {
+        if s.air > 0.12 { s.events |= EV_LAND }
+        s.y = floor
+        s.vy = 0.0
+        s.air = 0.0
+        if s.want_slide > 0.0 {
+            s.slide = SLIDE_TIME
+            s.want_slide = 0.0
+            s.events |= EV_SLIDE
+        }
+    } else {
+        s.air += DT
+        if s.want_slide > 0.0 && s.vy > -DIVE { s.vy = -DIVE }
+        s.vy -= GRAVITY * DT
+        s.y = most(floor, s.y + s.vy * DT)
+    }
+    if s.want_jump > 0.0 && s.air < LATE_JUMP {
+        s.vy = JUMP
+        s.air = LATE_JUMP
+        s.want_jump = 0.0
+        s.slide = 0.0
+        s.events |= EV_JUMP
+    }
+}
+
+priv fn floor_under(s: State) -> f32 {
+    let best: f32 = 0.0
+    for t in s.things {
+        if s.d < t.at || s.d > t.at + t.len || (s.x - lane_x(t.lane)).abs() > 1.25 { continue }
+        let top = match t.kind {
+            .Tram => TRAM_TOP,
+            .Ramp => (s.d - t.at) / t.len * TRAM_TOP,
+            _ => 0.0,
+        }
+        if s.y >= top - 0.7 && top > best { best = top }
+    }
+    best
+}
+
+/// The lowest and highest point of something he can run into.
+priv fn body(t: Thing, d: f32) -> (f32, f32) {
+    match t.kind {
+        .Low => (0.0, 0.85),
+        .Garlic => (1.1, 2.7),
+        .Hunter => (0.0, 2.1),
+        .Crates => (0.0, 2.2),
+        .Tram => (0.0, TRAM_TOP),
+        .Ramp => (0.0, clamp((d - t.at) / t.len, 0.0, 1.0) * TRAM_TOP),
+        _ => (0.0, 0.0),
+    }
+}
+
+priv fn is_solid(k: Kind) -> bool { k is .Low | .Garlic | .Hunter | .Crates | .Tram | .Ramp }
+
+priv fn is_in(s: State, t: Thing) -> bool {
+    let wide: f32 = if t.kind is .Tram | .Ramp { 1.3 } else { 1.0 }
+    if s.d + 0.25 < t.at || s.d - 0.25 > t.at + t.len || (s.x - lane_x(t.lane)).abs() > wide { return false }
+    let (low, high) = body(t, s.d)
+    let tall = if s.slide > 0.0 { TALL_SLIDING } else { TALL }
+    // The top of a tram is forgiving: his feet only have to be near it.
+    let slack: f32 = if t.kind is .Tram | .Ramp { 0.7 } else { 0.1 }
+    s.y < high - slack && s.y + tall > low
+}
+
+/// Everything he touches in this step.
+priv fn meet(mut s: State) {
+    let i: u64 = 0
+    while i < s.things.len() {
+        let t = s.things[i]
+        if t.at > s.d + 3.0 { i += 1; continue }
+        if is_solid(t.kind) {
+            if s.bat <= 0.0 && is_in(s, t) { run_into(mut s, t) }
+        } else if !(t.kind is .Sun) && !t.gone && is_near(s, t) {
+            s.things[i].gone = true
+            take(mut s, t)
+        }
+        i += 1
+    }
+}
+
+priv fn is_near(s: State, t: Thing) -> bool {
+    let reach: f32 = if s.bat > 0.0 { 2.0 } else { 0.95 }
+    (s.d - t.at).abs() < 0.8 && (s.x - lane_x(t.lane)).abs() < reach && (s.y + 0.9 - t.y).abs() < 1.35
+}
+
+priv fn run_into(mut s: State, t: Thing) {
+    if s.mist > 0.0 {
+        // Never solid again while he is still inside something.
+        s.mist = most(s.mist, 0.12)
+        return
+    }
+    let is_long = t.kind is .Tram | .Ramp
+    if is_long && s.d - t.at > 0.8 && s.lane == t.lane && s.from != t.lane {
+        s.lane = s.from
+        if s.bumped <= 0.0 {
+            s.burn += BUMP_BURN
+            s.events |= EV_BUMP
+            burst(mut s, 8, 0xffc070, true, 3.0)
+        }
+        s.bumped = 0.4
+        return
+    }
+    // Clipping the side while already on the way out is not a crash.
+    if is_long && s.bumped > 0.0 { return }
+    s.mist = MIST_TIME
+    if s.coffin > 0.0 {
+        s.coffin = 0.0
+        s.events |= EV_COFFIN
+        burst(mut s, 26, 0x6b3a22, false, 7.0)
+        return
+    }
+    s.burn += CRASH_BURN
+    s.speed *= 0.45
+    s.events |= EV_CRASH
+    burst(mut s, 30, 0x4a3a66, false, 6.0)
+}
+
+priv fn take(mut s: State, t: Thing) {
+    match t.kind {
+        .Drop => {
+            s.drops += 1
+            s.burn = most(0.0, s.burn - DROP_COOLS)
+            s.events |= EV_DROP
+            burst(mut s, 3, 0xff2038, true, 2.5)
+        }
+        .Bat => {
+            s.bat = BAT_TIME
+            s.slide = 0.0
+            s.events |= EV_POWER
+            burst(mut s, 24, 0x4a3a66, false, 6.0)
+            // A trail of blood in the air, weaving between the lanes.
+            let from = s.d + 14.0
+            for i in 0u32..42 {
+                let lane: i32 = match (i / 7) % 4 { 0 => 1, 1 => 2, 2 => 1, _ => 0 }
+                s.things.push(Thing { kind: .Drop, lane, at: from + i.to_f32() * 2.2, y: BAT_HEIGHT + 0.7 })
+            }
+        }
+        .Coffin => { s.coffin = COFFIN_TIME; s.events |= EV_POWER; burst(mut s, 14, 0xffd070, true, 4.0) }
+        .Parasol => { s.parasol = PARASOL_TIME; s.events |= EV_POWER; burst(mut s, 14, 0xff70a0, true, 4.0) }
+        _ => {}
+    }
+}
+
+priv fn feel_the_sun(mut s: State) {
+    let lit = false
+    for t in s.things {
+        if t.kind is .Sun && s.d > t.at && s.d < t.at + t.len && (s.x - lane_x(t.lane)).abs() < 1.2 { lit = true }
+    }
+    // Up on a tram or in the air he is above the beams; mist and the parasol do not burn.
+    s.in_sun = lit && s.bat <= 0.0 && s.mist <= 0.0 && s.parasol <= 0.0 && s.y < TRAM_TOP - 0.7
+    let hard = hardness(s.d)
+    if s.in_sun { s.burn += (SUN_BURN + SUN_BURN_LATE * hard) * DT } else { s.burn = most(0.0, s.burn - COOLING * (1.0 - 0.6 * hard) * DT) }
+    if s.burn >= 1.0 {
+        s.burn = 1.0
+        s.phase = .Ash
+        s.after = 0.0
+        s.events |= EV_ASH
+        // Clear the place around him for the last look.
+        let d = s.d
+        s.things.retain({ t => !is_solid(t.kind) || t.at + t.len < d - 16.0 || t.at > d + 16.0 })
+        burst(mut s, 50, 0x8a8490, false, 5.0)
+        burst(mut s, 20, 0xffa040, true, 7.0)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sparks, smoke and splinters
+// ---------------------------------------------------------------------------
+
+priv fn throw_bit(mut s: State, b: Bit) {
+    s.bits[s.next_bit] = b
+    s.next_bit = (s.next_bit + 1) % 90
+}
+
+priv fn burst(mut s: State, count: u32, color: u32, glows: bool, power: f32) {
+    for _ in 0..count {
+        let a = chance(mut s.dust) * 6.2831853
+        let up = chance(mut s.dust) * power * 0.8
+        let out = power * (0.3 + 0.7 * chance(mut s.dust))
+        let life = 0.35 + 0.55 * chance(mut s.dust)
+        let size: f32 = if glows { 0.06 + 0.08 * chance(mut s.dust) } else { 0.13 + 0.16 * chance(mut s.dust) }
+        throw_bit(mut s, Bit {
+            x: s.x, y: s.y + 0.9, at: s.d, vx: a.cos() * out, vy: up, vat: s.speed * 0.7 + a.sin() * out,
+            life, full: life, size, color, glows,
+        })
+    }
+}
+
+/// Smoke comes off him in the sun, and after it as long as he is hot.
+priv fn smoulder(mut s: State) {
+    if s.phase is .Title { return }
+    let rate: f32 = if s.phase is .Ash { 14.0 } else if s.in_sun { 46.0 } else if s.burn > 0.35 { s.burn * 16.0 } else { 0.0 }
+    s.smoke += rate * DT
+    while s.smoke > 1.0 {
+        s.smoke -= 1.0
+        let side = chance(mut s.dust) - 0.5
+        let life = 0.5 + 0.5 * chance(mut s.dust)
+        let hot = s.in_sun && chance(mut s.dust) < 0.4
+        throw_bit(mut s, Bit {
+            x: s.x + side * 0.6, y: s.y + 0.5 + chance(mut s.dust), at: s.d, vx: side, vy: 1.5 + chance(mut s.dust),
+            vat: s.speed * 0.55, life, full: life, size: if hot { 0.2 } else { 0.24 },
+            color: if hot { 0xff8a30 } else { 0x57505e }, glows: hot,
+        })
+    }
+}
+
+priv fn move_bits(mut s: State) {
+    for b in mut s.bits {
+        if b.life <= 0.0 { continue }
+        b.life -= DT
+        b.x += b.vx * DT
+        b.y = most(0.03, b.y + b.vy * DT)
+        b.at += b.vat * DT
+        if !b.glows && b.size > 0.2 { b.vy += 0.6 * DT } else { b.vy -= 7.0 * DT }
+    }
+}
